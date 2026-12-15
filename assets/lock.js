@@ -11,16 +11,34 @@ async function derive(code){
 async function keyOf(raw){return crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt'])}
 async function decBytes(key,bytes){return crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},key,bytes.slice(12))}
 function cached(){try{const r=localStorage.getItem(KEY);return r?b64(r):null}catch(e){return null}}
+function runScripts(list){
+  return list.reduce((pr,old)=>pr.then(()=>new Promise(res=>{
+    const s=document.createElement('script');[...old.attributes].forEach(a=>s.setAttribute(a.name,a.value));
+    if(old.src){s.onload=s.onerror=()=>res();s.src=old.getAttribute('src');old.replaceWith(s)}
+    else{s.textContent=old.textContent;old.replaceWith(s);res()}
+  })),Promise.resolve());
+}
 async function show(key,data){
   const html=new TextDecoder().decode(await decBytes(key,b64(data)));
-  document.open();document.write(html);document.close();
+  const doc=new DOMParser().parseFromString(html,'text/html');
+  document.title=doc.title;
+  const imp=n=>document.importNode(n,true);
+  document.head.replaceChildren(...[...doc.head.childNodes].filter(n=>n.nodeName!=='SCRIPT').map(imp));
+  [...doc.body.attributes].forEach(a=>document.body.setAttribute(a.name,a.value));
+  document.body.removeAttribute('style');
+  document.body.replaceChildren(...[...doc.body.childNodes].map(imp));
+  await runScripts([...document.body.querySelectorAll('script')]);
+  document.dispatchEvent(new Event('DOMContentLoaded',{bubbles:true}));
+  window.dispatchEvent(new Event('load'));
+  if(location.hash){const t=document.getElementById(location.hash.slice(1));if(t)setTimeout(()=>t.scrollIntoView(),50)}
 }
 window.MCOLOCK={
   async page(data){
+    const box=document.getElementById('lockbox');
     const raw=cached();
     if(raw){try{await show(await keyOf(raw),data);return}catch(e){try{localStorage.removeItem(KEY)}catch(_){}}}
     const f=document.getElementById('lockf'), msg=document.getElementById('lockm');
-    document.getElementById('lockbox').style.display='block';
+    box.style.display='block';const ld=document.getElementById('lockload');if(ld)ld.remove();
     f.addEventListener('submit',async ev=>{ev.preventDefault();msg.textContent='Vérification…';
       try{const r=await derive(document.getElementById('lockc').value);const k=await keyOf(r);
         await decBytes(k,b64(data));try{localStorage.setItem(KEY,tob64(r))}catch(_){}
